@@ -2,7 +2,6 @@ import os
 import requests
 from bs4 import BeautifulSoup
 import chromadb
-from chromadb.utils import embedding_functions
 from sentence_transformers import SentenceTransformer
 
 def download_and_concatenate_files(repo_url, download_folderpath='Desktop/down'):
@@ -39,7 +38,7 @@ def store_in_database(data, embeddings, collection_name="my_collection"):
     try:
         collection = chroma_client.get_collection(name=collection_name)
         print(f"Collection '{collection_name}' already exists. Using the existing collection.")
-    except Exception as e:
+    except Exception:
         print(f"Collection '{collection_name}' does not exist. Creating a new one.")
         collection = chroma_client.create_collection(name=collection_name)
         print(f"Collection '{collection_name}' created.")
@@ -52,9 +51,12 @@ def store_in_database(data, embeddings, collection_name="my_collection"):
     print(results)
     print(f"Data stored in collection '{collection_name}'.")
 
-repo_url = "https://github.com/namratha-vj/daa-lab-programs"
-concatenated_file_path = download_and_concatenate_files(repo_url)
-embeddings = generate_embeddings(concatenated_file_path)
-with open(concatenated_file_path, 'r') as file:
-    content = file.read()
-store_in_database(content, embeddings)
+if __name__ == "__main__":
+    import sys
+
+    repo_url = sys.argv[1] if len(sys.argv) > 1 else input("Enter GitHub repo URL: ")
+    concatenated_file_path = download_and_concatenate_files(repo_url)
+    embeddings = generate_embeddings(concatenated_file_path)
+    with open(concatenated_file_path, 'r') as file:
+        content = file.read()
+    store_in_database(content, embeddings)

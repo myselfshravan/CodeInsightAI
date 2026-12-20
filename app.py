@@ -1,25 +1,25 @@
-import os
 import time
 import datetime
 
 import streamlit as st
-from langchain.llms import OpenAI
-from langchain.text_splitter import CharacterTextSplitter
-from langchain_community.embeddings import OpenAIEmbeddings
-from langchain_community.vectorstores import Chroma
-from langchain.chains import RetrievalQA
 from interface import OpenAIChatAgent
-from api import RespondAPI
+from api import make_respond_api
 
 st.set_page_config(page_title='CodeInsightAI | Ask the code', page_icon='🧑‍💻')
 
-selected_model = "codellama/CodeLlama-70b-Instruct-hf"
-if "api" not in st.session_state: st.session_state.api = RespondAPI(st.secrets, respond_col="respond")
+# Any OpenAI-compatible endpoint works (OpenAI, Groq, Together, Ollama, vLLM, ...).
+# Defaults to OpenAI; set LLM_BASE_URL + LLM_MODEL in secrets to point at a code model.
+selected_model = st.secrets.get("LLM_MODEL", "gpt-4o-mini")
+if "api" not in st.session_state: st.session_state.api = make_respond_api(st.secrets, respond_col="respond")
 api = st.session_state.api
 if "agent" not in st.session_state:
-    st.session_state.agent = OpenAIChatAgent(selected_model)
-    st.session_state.agent.OPENAI_API_KEY = st.secrets.OPENAI_API_KEY
-    st.session_state.agent.ANYSCALE_API_KEY = st.secrets.ANYSCALE_API_KEY
+    st.session_state.agent = OpenAIChatAgent(
+        selected_model,
+        base_url=st.secrets.get("LLM_BASE_URL", OpenAIChatAgent.OPENAI_URI),
+        backup_model=st.secrets.get("LLM_BACKUP_MODEL", "gpt-4o-mini"),
+    )
+    st.session_state.agent.OPENAI_API_KEY = st.secrets.get("OPENAI_API_KEY", "")
+    st.session_state.agent.ANYSCALE_API_KEY = st.secrets.get("LLM_API_KEY", st.secrets.get("OPENAI_API_KEY", ""))
 if "respond_id" not in st.session_state: st.session_state.respond_id = None
 if "code_input" not in st.session_state: st.session_state.code_input = ""
 if "query_text" not in st.session_state: st.session_state.query_text = ""
@@ -62,7 +62,7 @@ def prompt_template(code, query):
 
 
 with st.sidebar:
-    st.markdown(f"<h1 style='color:white;'> Welcome!</h1>", unsafe_allow_html=True)
+    st.markdown("<h1 style='color:white;'> Welcome!</h1>", unsafe_allow_html=True)
     st.divider()
     c1, _ = st.columns([4, 1])
     c1.button(
@@ -87,25 +87,6 @@ with st.sidebar:
             help=formated_timestamp,
         )
         c2.button("🗑", on_click=lambda respond=_respond: delete_respond(respond), key=_respond.id)
-
-
-def generate_response(uploaded_file, openai_api_key, query_text):
-    # Load document if file is uploaded
-    if uploaded_file is not None:
-        documents = [uploaded_file.read().decode()]
-        # Split documents into chunks
-        text_splitter = CharacterTextSplitter(chunk_size=1000, chunk_overlap=0)
-        texts = text_splitter.create_documents(documents)
-        # Select embeddings
-        embeddings = OpenAIEmbeddings(openai_api_key=openai_api_key)
-        # Create a vectorstore from documents
-        db = Chroma.from_documents(texts, embeddings)
-        # Create retriever interface
-        retriever = db.as_retriever()
-        # Create QA chain
-        qa = RetrievalQA.from_chain_type(llm=OpenAI(openai_api_key=openai_api_key), chain_type='stuff',
-                                         retriever=retriever)
-        return qa.run(query_text)
 
 
 st.markdown('<style>' + open('styles.css').read() + '</style>', unsafe_allow_html=True)
