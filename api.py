@@ -1,7 +1,7 @@
 import sys
 import time
 
-import requests
+import uuid
 
 try:
     __import__('pysqlite3')
@@ -9,11 +9,14 @@ try:
 except ImportError:
     pass
 
-import firebase_admin
-import pandas as pd
-from firebase_admin import credentials, firestore
-from google.cloud.firestore_v1.base_query import FieldFilter  # noqa
-# import chromadb
+FIREBASE_KEYS = (
+    "FIREBASE_PROJECT_ID",
+    "FIREBASE_PRIVATE_KEY_ID",
+    "FIREBASE_PRIVATE_KEY",
+    "FIREBASE_CLIENT_EMAIL",
+    "FIREBASE_CLIENT_ID",
+    "FIREBASE_CLIENT_X509_CERT_URL",
+)
 
 
 class API:
@@ -25,6 +28,9 @@ class API:
 
     @staticmethod
     def get_firestore(secrets):
+        import firebase_admin
+        from firebase_admin import credentials, firestore
+
         try:
             cred = credentials.Certificate({
                 "type": "service_account",
@@ -49,6 +55,8 @@ class API:
     #     return chromadb.HttpClient(host='13.201.63.243', port=8000).get_collection("collection")
 
     def auth(self, username, password):
+        from google.cloud.firestore_v1.base_query import FieldFilter  # noqa
+
         user = self.users.where(filter=FieldFilter(u'username', u'==', username)).where(
             filter=FieldFilter(u'password', u'==', password)).get()
         if user and user[0].exists: self.user = user[0]
@@ -84,6 +92,59 @@ class RespondAPI(API):
         return self.responds.document(grv_id).get()
 
 
+class _MemoryDoc:
+    """Mimics the slice of a Firestore DocumentSnapshot the app uses."""
+
+    def __init__(self, store: dict, doc_id: str):
+        self._store = store
+        self.id = doc_id
+        self.reference = self
+
+    @property
+    def exists(self) -> bool:
+        return self.id in self._store
+
+    def get(self, field=None):
+        if field is None: return self
+        return self._store[self.id].get(field)
+
+    def delete(self):
+        self._store.pop(self.id, None)
+
+
+class MemoryRespondAPI:
+    """Zero-setup history store: same interface as RespondAPI, kept in memory."""
+
+    def __init__(self):
+        self._store: dict[str, dict] = {}
+
+    def log(self, code_input: str, respond_text: str, query_text: str, title: str) -> str:
+        doc_id = uuid.uuid4().hex[:20]
+        self._store[doc_id] = {
+            "code_input": code_input,
+            "query_text": query_text,
+            "respond_text": respond_text,
+            "title": title,
+            "timestamp": int(time.time()),
+        }
+        return doc_id
+
+    def get_responds(self):
+        return [_MemoryDoc(self._store, doc_id) for doc_id in list(self._store)]
+
+    def get_respond(self, grv_id):
+        return _MemoryDoc(self._store, grv_id)
+
+
+def make_respond_api(secrets, respond_col: str = "respond"):
+    """Use Firestore when its credentials are configured, otherwise in-memory history."""
+    if all(key in secrets for key in FIREBASE_KEYS):
+        return RespondAPI(secrets, respond_col=respond_col)
+    return MemoryRespondAPI()
+
+
 __all__ = [
     "RespondAPI",
+    "MemoryRespondAPI",
+    "make_respond_api",
 ]

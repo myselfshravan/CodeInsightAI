@@ -1,7 +1,4 @@
 streamlit
-langchain
-langchain-community
-pandas
-requests
 openai
+pydantic
 firebase-admin

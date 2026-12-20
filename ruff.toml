@@ -1,0 +1,5 @@
+[lint]
+select = ["E4", "E7", "E9", "F"]
+# One-line `if x: y` guards are the house style.
+ignore = ["E701"]
+exclude = ["*.ipynb"]

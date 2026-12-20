@@ -1,8 +1,9 @@
+import json
 import logging
-from typing import Union, Literal
+from typing import Union
 
 import openai
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 def prompt_template(input_text: str, chunks: list[str]):
@@ -50,7 +51,9 @@ class OpenAIChatAgent:
     ...
     """
 
-    def __init__(self, model: str):
+    def __init__(self, model: str, base_url: Union[str, None] = None, backup_model: str = "gpt-3.5-turbo"):
+        if base_url: self.ANYSCALE_URI = base_url
+        self.backup_model = backup_model
         self.message_history = [
             {
                 "role": "system",
@@ -67,7 +70,7 @@ class OpenAIChatAgent:
             api_key=self.ANYSCALE_API_KEY if not self.use_backup else self.OPENAI_API_KEY
         )
         self._old_model = self.model
-        if self.use_backup: self.model = "gpt-3.5-turbo"
+        if self.use_backup: self.model = self.backup_model
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -120,9 +123,18 @@ class OpenAIChatAgent:
             max_tokens=256,
             seed=1234,
         )
-        json_msg = chat_completion.choices[0].message.content
-        try:
-            eval(json_msg)
-        except SyntaxError:
-            json_msg += "}"
-        return self.Summary.parse_obj(eval(json_msg))
+        return parse_summary(chat_completion.choices[0].message.content, self.Summary)
+
+
+def parse_summary(raw: str, model: type[BaseModel]) -> BaseModel:
+    """Parse the model's JSON reply safely (never eval LLM output).
+
+    Small models often drop the closing brace when they hit max_tokens, so one
+    missing "}" is repaired before giving up.
+    """
+    text = raw.strip()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = json.loads(text + "}")
+    return model.model_validate(data)
